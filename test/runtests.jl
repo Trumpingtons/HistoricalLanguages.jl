@@ -61,7 +61,8 @@ numbers(text) = [parse(Float64, found.match) for found in eachmatch(r"-?\d+\.\d+
 		for run in (in_fortran, in_julia)
 			@test numbers(run(copy_program("buffon.f90", folder)))[1] ≈ pi atol = 0.02
 			@test numbers(run(copy_program("parallel.f90", folder)))[1] ≈ pi atol = 1e-9
-			@test all(<(1e-7), numbers(run(copy_program("conjugate.f90", folder))))
+			errors = numbers(run(copy_program("conjugate.f90", folder)))
+			@test !isempty(errors) && all(<(1e-7), errors)
 		end
 	end
 

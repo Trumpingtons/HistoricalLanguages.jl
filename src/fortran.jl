@@ -8,6 +8,9 @@ const LFORTRAN_VERSION = "0.71.0"
 fortran_folder() = joinpath(languages_folder(), "lfortran")
 lfortran() = Sys.iswindows() ? joinpath(fortran_folder(), "Library", "bin", "lfortran.exe") : joinpath(fortran_folder(), "bin", "lfortran")
 
+"""The library of OpenMP, which runs parallel loops: LFortran's own package does not bring it."""
+openmp_library() = joinpath(fortran_folder(), Sys.iswindows() ? joinpath("Library", "lib", "libomp.lib") : joinpath("lib", Sys.isapple() ? "libomp.dylib" : "libomp.so"))
+
 function installed_lfortran()
 	isfile(lfortran()) || error("LFortran is not installed: install it first, with install_fortran().")
 	return lfortran()
@@ -16,15 +19,17 @@ end
 """
     install_fortran()
 
-Downloads LFortran, the compiler of Fortran, from conda-forge into `~/.pollis/lfortran`, about 250 MB; nothing outside
-that folder changes. Does nothing when it is there already.
+Downloads LFortran, the compiler of Fortran, and the library of OpenMP from conda-forge into `~/.pollis/lfortran`, about
+250 MB; nothing outside that folder changes. Does nothing when they are there already. On Windows a program is linked by
+Microsoft's linker, which comes with Visual Studio or its Build Tools and is not installed here.
 """
 function install_fortran()
-	if !isfile(lfortran())
+	if !isfile(lfortran()) || !isfile(openmp_library())
 		println("Downloading LFortran...")
 		mktempdir() do downloads  # what the installer keeps, and what it writes in the home folder, are deleted
 			options = `--yes --quiet --no-rc --override-channels --channel conda-forge`
-			install = `$(MicroMamba.executable()) create $options --root-prefix $downloads --prefix $(fortran_folder()) lfortran=$LFORTRAN_VERSION`
+			action = isfile(lfortran()) ? "install" : "create"
+			install = `$(MicroMamba.executable()) $action $options --root-prefix $downloads --prefix $(fortran_folder()) lfortran=$LFORTRAN_VERSION llvm-openmp`
 			run(addenv(install, "HOME" => downloads, "USERPROFILE" => downloads))
 		end
 	end
@@ -59,6 +64,31 @@ function fortran_command(file, options...)
 	return `$(installed_lfortran()) $form $(collect(String, options)) $(abspath(file))`
 end
 
+"""What Windows needs in a command that links a program: the variables that lead to Microsoft's linker and its libraries."""
+const LINKER = Dict{String, String}()
+
+"""The command `command`, which compiles and links a program, able to find a linker and the library of OpenMP."""
+function with_linker(command)
+	Sys.iswindows() || return command
+	isempty(LINKER) && merge!(LINKER, microsoft_linker())
+	libraries = joinpath(fortran_folder(), "Library", "bin")  # where a program run by LFortran finds libomp.dll
+	return addenv(command, LINKER..., "PATH" => libraries * ";" * LINKER["PATH"], "LFORTRAN_OPENMP_LIB_DIR" => dirname(openmp_library()))
+end
+
+"""The variables that Visual Studio, or its Build Tools, sets for its linker."""
+function microsoft_linker()
+	finder = joinpath(get(ENV, "ProgramFiles(x86)", raw"C:\Program Files (x86)"), "Microsoft Visual Studio", "Installer", "vswhere.exe")
+	tools = "Microsoft.VisualStudio.Component.VC.Tools.x86.x64"
+	studio = isfile(finder) ? readchomp(`$finder -latest -products "*" -requires $tools -property installationPath`) : ""
+	isempty(studio) && error("Fortran on Windows needs Microsoft's linker: install the Build Tools for Visual Studio, with Desktop development with C++, from https://visualstudio.microsoft.com/downloads/, then run this again.")
+	return mktempdir() do folder
+		script = joinpath(folder, "variables.bat")
+		write(script, "@call \"", joinpath(studio, "VC", "Auxiliary", "Build", "vcvars64.bat"), "\" >nul\r\n@set\r\n")
+		lines = split.(filter(contains('='), readlines(`cmd /c $script`)), '='; limit = 2)
+		return Dict(uppercase(name) => String(value) for (name, value) in lines if !isempty(name))
+	end
+end
+
 """
     fortran(file; threads = 4)
 
@@ -69,9 +99,9 @@ in a folder of its own, deleted afterwards.
 function fortran(file; threads = 4)
 	mktempdir() do built
 		program = joinpath(built, Sys.iswindows() ? "program.exe" : "program")
-		compile = Cmd(fortran_command(file, "--openmp", "-o", program); dir = built)
+		compile = Cmd(with_linker(fortran_command(file, "--openmp", "-o", program)); dir = built)
 		if success(pipeline(compile; stdout, stderr))
-			run(ignorestatus(addenv(Cmd(`$program`; dir = dirname(abspath(file))), "OMP_NUM_THREADS" => threads)))
+			run(ignorestatus(addenv(Cmd(with_linker(`$program`); dir = dirname(abspath(file))), "OMP_NUM_THREADS" => threads)))
 		end
 	end
 	return nothing

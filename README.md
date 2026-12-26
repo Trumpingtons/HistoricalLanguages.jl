@@ -7,7 +7,7 @@ Programs in Fortran and in Fortress, run from Julia.
 - **Fortress**, the language Sun Microsystems designed to take the place of Fortran, built from its source code and run by its interpreter.
 - **Comparisons**: the same calculation timed in each language and in Julia.
 
-Each language is installed in a folder of its own, `~/.pollis/lfortran` or `~/.pollis/fortress`, or under the folder named by the variable `HISTORICAL_LANGUAGES_FOLDER`, and `uninstall_fortran` and `uninstall_fortress` remove it.
+Each language is installed in a folder of its own, `~/.pollis/lfortran` or `~/.pollis/fortress`, or under the folder named by the variable `HISTORICAL_LANGUAGES_FOLDER`, and `uninstall_fortran` and `uninstall_fortress` remove it. On Windows, Fortran also needs Microsoft's linker, from the free Build Tools for Visual Studio, with Desktop development with C++.
 
 ```julia
 using HistoricalLanguages
