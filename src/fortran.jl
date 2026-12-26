@@ -64,15 +64,34 @@ function fortran_command(file, options...)
 	return `$(installed_lfortran()) $form $(collect(String, options)) $(abspath(file))`
 end
 
-"""What Windows needs in a command that links a program: the variables that lead to Microsoft's linker and its libraries."""
+"""The variables that lead Windows to Microsoft's linker and its libraries, once they are found."""
 const LINKER = Dict{String, String}()
 
-"""The command `command`, which compiles and links a program, able to find a linker and the library of OpenMP."""
-function with_linker(command)
-	Sys.iswindows() || return command
+"""Compiles `file`, with the options given, to a program in `folder`; gives the program, or nothing when it cannot be compiled."""
+function compile_fortran(file, folder, options...)
+	program = joinpath(folder, Sys.iswindows() ? "program.exe" : "program")
+	made = Sys.iswindows() ? joinpath(folder, "program.obj") : program
+	compile = fortran_command(file, options..., (Sys.iswindows() ? ["-c"] : String[])..., "-o", made)
+	success(pipeline(Cmd(compile; dir = folder); stdout, stderr)) || return nothing
+	return Sys.iswindows() && !link_on_windows(made, program) ? nothing : program
+end
+
+"""Links what LFortran compiled, with the functions of OpenMP that Windows lacks. What the linker says is shown only when it fails."""
+function link_on_windows(compiled, program)
 	isempty(LINKER) && merge!(LINKER, microsoft_linker())
-	libraries = joinpath(fortran_folder(), "Library", "bin")  # where a program run by LFortran finds libomp.dll
-	return addenv(command, LINKER..., "PATH" => libraries * ";" * LINKER["PATH"], "LFORTRAN_OPENMP_LIB_DIR" => dirname(openmp_library()))
+	libraries, missing_functions = dirname(openmp_library()), joinpath(@__DIR__, "openmp_windows.c")
+	runtime = joinpath(libraries, "lfortran_runtime_static.lib")
+	link = `cl /nologo /O2 /Zl $missing_functions $compiled $runtime /Fe:$program /link /LIBPATH:$libraries libomp.lib`
+	said = IOBuffer()
+	linked = success(pipeline(addenv(Cmd(link; dir = dirname(program)), LINKER...); stdout = said, stderr = said))
+	linked || print(String(take!(said)))
+	return linked
+end
+
+"""The command that runs a compiled program, on `threads` threads; on Windows it finds the library of OpenMP by the path."""
+function program_command(program; threads = 1)
+	command = addenv(`$program`, "OMP_NUM_THREADS" => threads)
+	return Sys.iswindows() ? addenv(command, "PATH" => joinpath(fortran_folder(), "Library", "bin") * ";" * ENV["PATH"]) : command
 end
 
 """The variables that Visual Studio, or its Build Tools, sets for its linker."""
@@ -98,11 +117,8 @@ in a folder of its own, deleted afterwards.
 """
 function fortran(file; threads = 4)
 	mktempdir() do built
-		program = joinpath(built, Sys.iswindows() ? "program.exe" : "program")
-		compile = Cmd(with_linker(fortran_command(file, "--openmp", "-o", program)); dir = built)
-		if success(pipeline(compile; stdout, stderr))
-			run(ignorestatus(addenv(Cmd(with_linker(`$program`); dir = dirname(abspath(file))), "OMP_NUM_THREADS" => threads)))
-		end
+		program = compile_fortran(file, built, "--openmp")
+		program === nothing || run(ignorestatus(Cmd(program_command(program; threads); dir = dirname(abspath(file)))))
 	end
 	return nothing
 end

@@ -34,7 +34,7 @@ end
 function fortran_escape(options...)
 	mktempdir() do built
 		file = joinpath(PROGRAMS, "fortran", "escape_time.f90")
-		lines = split.(readlines(Cmd(with_linker(fortran_command(file, options...)); dir = built)))
+		lines = split.(readlines(program_command(compile_fortran(file, built, options...))))
 		return typical(parse.(Float64, first.(lines))), parse(Int, last(last(lines)))
 	end
 end

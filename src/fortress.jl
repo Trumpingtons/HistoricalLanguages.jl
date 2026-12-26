@@ -100,9 +100,9 @@ function build_fortress()
 	ant_classes = class_path(joinpath.(ant_folder(), "lib", ["ant.jar", "ant-launcher.jar"]))
 	build_file = joinpath(fortress_home(), "build.xml")
 	build = `$(java()) -Dant.home=$(ant_folder()) -cp $ant_classes org.apache.tools.ant.launch.Launcher -noclasspath -f $build_file compile`
-	build = addenv(build, "JAVA_HOME" => java_home(), "FORTRESS_HOME" => fortress_home())
+	build = addenv(build, "JAVA_HOME" => java_home(), "FORTRESS_HOME" => fortress_home(), "JAVA_TOOL_OPTIONS" => "-Dfile.encoding=UTF-8")
 	if !success(pipeline(build; stdout = log_file, stderr = log_file))
-		error("Fortress was not built. What went wrong is at the end of $log_file.")
+		error("Fortress was not built. The end of $log_file says:\n", join(last(readlines(log_file), 25), '\n'))
 	end
 	run(interpreter_command(joinpath(fortress_home(), "ProjectFortress", "hello.fss"), 4))  # the first program is slower: it reads the library
 	write(fortress_built(), "Fortress, built with Java 11")
