@@ -1,0 +1,34 @@
+component needle
+export Executable
+
+buffon(count: ZZ32): RR64 = do
+  needle: RR64 = 20.0
+  height: RR64 = 200.0
+  var hits: RR64 := 0.0
+  var n: RR64 := 0.0
+  for i <- seq(1#count) do
+    delta_x = random(2.0) - 1.0
+    delta_y = random(2.0) - 1.0
+    rsq = delta_x^2 + delta_y^2
+    if 0.0 < rsq < 1.0 then
+      y1 = height random(1.0)
+      y2 = y1 + needle (delta_y / SQRT rsq)
+      low = y1 MIN y2
+      high = y1 MAX y2
+      if |/ low / needle \| = |\ high / needle /| then
+        hits := hits + 1.0
+      end
+      n := n + 1.0
+    end
+  end
+  2.0 / (hits / n)
+end
+
+run(): () = do
+  for k <- seq(1#12) do
+    start = nanoTime()
+    estimate = buffon(30000)
+    println((nanoTime() - start) / 1000000.0)
+  end
+end
+end

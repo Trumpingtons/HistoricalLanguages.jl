@@ -1,0 +1,92 @@
+(* The conjugate gradient demo of Fortress (conjGrad.fss, Oracle, 2008-2009) with a preconditioner, and a
+   stop when the error is small in place of 25 steps. The random matrix and vector are made as in the demo. *)
+
+component preconditioned
+import Sparse.{...}
+export Executable
+
+mkMatrix[\nat n\]() : RR64[n,n] = do
+  lambda_inv = - 4 n / log n
+  rt2 = SQRT 2
+  row(i:ZZ32):SparseVector[\RR64,n\] = do
+    mem0 = array[\(ZZ32,RR64)\](n-i)
+    j : ZZ32 := i
+    o : ZZ32 := 0
+    while (j < n) do
+      mem0[o] := (j,random(rt2))
+      ii = 1 + narrow |\lambda_inv log random(1.0)/|
+      j += ii
+      o += 1
+    end
+    SparseVector[\RR64,n\](trim(mem0,o))
+  end
+  l = Csr[\RR64,n,n\](array1[\SparseVector[\RR64,n\],n\](row))
+  l l.t()
+end
+
+mkVector[\nat n\]() : RR64[n] = do
+  f(i:ZZ32): RR64 = random(4.0)-2.0
+  array1[\RR64,n\](f)
+end
+
+ones[\nat n\](): RR64[n] = do
+  f(i:ZZ32): RR64 = 1.0
+  array1[\RR64,n\](f)
+end
+
+(* The preconditioner: one over each number of the diagonal of A. *)
+reciprocals[\nat n\](A: RR64[n,n]): RR64[n] = do
+  f(i:ZZ32): RR64 = 1.0 / A[i,i]
+  array1[\RR64,n\](f)
+end
+
+norm[\nat n\](v: RR64[n]): RR64 = SQRT (v DOT v)
+
+(* Solves A z = x for a symmetric, positive-definite A. The preconditioner d is a vector: each residual is
+   multiplied by it, entry by entry. Gives the solution and the number of steps. *)
+conjGrad[\nat n\](A: RR64[n,n], x: RR64[n], d: RR64[n], tolerance: RR64, limit: ZZ32): (RR64[n], ZZ32) = do
+  scaled(v: RR64[n]): RR64[n] = do
+    f(i:ZZ32): RR64 = d[i] v[i]
+    array1[\RR64,n\](f)
+  end
+  goal: RR64 = tolerance norm[\n\](x)
+  z: RR64[n] := x.replica[\RR64\]().fill(0)
+  r: RR64[n] := x
+  y: RR64[n] := scaled(r)
+  p: RR64[n] := y
+  rho: RR64 := r DOT y
+  steps: ZZ32 := 0
+  while (norm[\n\](r) > goal) AND (steps < limit) do
+    q = A p
+    alpha = rho / (p DOT q)
+    z += alpha p
+    r -= alpha q
+    y := scaled(r)
+    rho0 = rho
+    rho := r DOT y
+    beta = rho / rho0
+    p := y + beta p
+    steps += 1
+  end
+  (z, steps)
+end
+
+compare[\nat n\](k: ZZ32): () = do
+  A = mkMatrix[\n\]()
+  x = mkVector[\n\]()
+  plain: RR64[n] = ones[\n\]()
+  diagonal: RR64[n] = reciprocals[\n\](A)
+  (z1, s1) = conjGrad[\n\](A, x, plain, 0.0000000001, 2000)
+  (z2, s2) = conjGrad[\n\](A, x, diagonal, 0.0000000001, 2000)
+  e1 = norm[\n\](x - A z1)
+  e2 = norm[\n\](x - A z2)
+  println("Matrix " k ":  without " s1 " steps, error " e1 ";  with " s2 " steps, error " e2)
+end
+
+run():() = do
+  for k <- seq(1#6) do
+    compare[\50\](k)
+  end
+end
+
+end
